@@ -160,3 +160,40 @@ stages:
       hash: md5
       md5: 97d02c8a4ab35cb810e8c8b91e2877e3
       size: 99
+  train:
+    cmd: python -m nastaliqops.models.train_lora
+    deps:
+    - path: data/splits
+      hash: md5
+      md5: 32fbdb2fb608be1115ed31c179db7706.dir
+      size: 406785
+      nfiles: 4
+    - path: src/nastaliqops/models/train_lora.py
+      hash: md5
+      md5: 6e16472408a9cfb12db8d95a8e9f1b9e
+      size: 6103
+    params:
+      params.yaml:
+        model:
+          base_checkpoint: qandeelasim13/urdu-ocr-trocr-si26
+          max_target_length: 96
+          lora:
+            r: 16
+            alpha: 32
+            dropout: 0.05
+            target_modules:
+            - q_proj
+            - v_proj
+        train:
+          epochs: 1
+          batch_size: 4
+          learning_rate: 5e-05
+          warmup_steps: 100
+          fp16: true
+          eval_steps: 500
+    outs:
+    - path: artifacts/adapter
+      hash: md5
+      md5: 9513990f80798fba54a72e5bdf769837.dir
+      size: 12041148
+      nfiles: 6
