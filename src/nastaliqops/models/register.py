@@ -61,7 +61,22 @@ def main():
     handle.close()
 
     model_uri = "runs:/" + last_run["run_id"] + "/adapter"
-    version = mlflow.register_model(model_uri=model_uri, name=MODEL_NAME)
+
+    # mlflow 3 made register_model expect a logged model object, and training
+    # logs the adapter as plain run artifacts, so it fails with "unable to find
+    # a logged_model". the registry client still takes an artifact uri as the
+    # source for a version, so create the registered model and the version
+    # through it instead.
+    try:
+        client.create_registered_model(MODEL_NAME)
+    except Exception:
+        pass
+
+    version = client.create_model_version(
+        name=MODEL_NAME,
+        source=model_uri,
+        run_id=last_run["run_id"],
+    )
     print("registered version " + str(version.version))
 
     client.set_model_version_tag(MODEL_NAME, version.version, "variant", "lora-adapter")
