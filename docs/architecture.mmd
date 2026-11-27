@@ -1,0 +1,69 @@
+flowchart TB
+
+  subgraph DEV["Developer machine"]
+    LAPTOP["Laptop, CPU only<br/>dvc repro stages 1 to 6"]
+  end
+
+  subgraph TRAIN["Training, Google Colab T4"]
+    COLAB["train_lora.py<br/>LoRA on VisionEncoderDecoder<br/>2.1M of 336M params trainable"]
+    EVAL["evaluate.py<br/>base vs lora on the frozen golden set"]
+    REG["register.py<br/>promotion gate on CER"]
+  end
+
+  subgraph DAGS["DagsHub, cloud"]
+    DVC[("DVC remote, S3 API<br/>raw, processed, splits, adapter")]
+    MLF["MLflow tracking<br/>params, loss, CER"]
+    REGISTRY["Model registry<br/>nastaliq-ocr, tagged versions<br/>Challenger and Production aliases"]
+  end
+
+  subgraph GH["GitHub"]
+    REPO["Repository<br/>code, dvc.lock, params.yaml"]
+    CI["Actions: ci.yml<br/>pytest then docker build"]
+    CD["Actions: deploy<br/>push image on main"]
+  end
+
+  subgraph RUNTIME["Container runtime, docker compose"]
+    API["FastAPI<br/>POST /ocr, /review, /stats, /metrics"]
+    AGENT["LangGraph agent<br/>read, route, correct, verify"]
+    STORE[("SQLite<br/>predictions and corrections")]
+    PROM["Prometheus"]
+    GRAF["Grafana"]
+    MLFL["MLflow UI"]
+  end
+
+  USER(["User browser<br/>upload image, review queue"])
+
+  LAPTOP -->|dvc push| DVC
+  LAPTOP -->|git push| REPO
+
+  REPO -->|clone| COLAB
+  DVC -->|dvc pull splits| COLAB
+  COLAB --> EVAL --> REG
+  COLAB -->|log run and adapter| MLF
+  REG -->|create version| REGISTRY
+  COLAB -->|dvc push adapter| DVC
+
+  REPO --> CI --> CD
+  CD -->|deploy| API
+
+  DVC -.->|adapter pulled at start| API
+  API --> AGENT
+  AGENT --> STORE
+  API -->|scrape /metrics| PROM
+  PROM --> GRAF
+  API -.-> MLFL
+
+  USER -->|image| API
+  API -->|text and confidence| USER
+  USER -->|correction| STORE
+  STORE -.->|corrections become labels| DVC
+
+  classDef cloud fill:#e8f0fe,stroke:#4364a8,color:#102a54
+  classDef run fill:#eaf6ec,stroke:#3f7a4a,color:#13341b
+  classDef gh fill:#f3eefc,stroke:#6b4fa3,color:#2c1b4d
+  classDef dev fill:#fdf2e3,stroke:#a9742a,color:#4a3310
+
+  class DVC,MLF,REGISTRY cloud
+  class API,AGENT,STORE,PROM,GRAF,MLFL run
+  class REPO,CI,CD gh
+  class LAPTOP,COLAB,EVAL,REG dev
