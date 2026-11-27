@@ -1,0 +1,86 @@
+name: deploy to hugging face spaces
+
+# Continuous deployment. Every push to main that lands after ci has passed
+# rebuilds the hosted demo. The image itself is built by spaces, not here,
+# which keeps this runner fast and means the deployment does not depend on
+# a container registry.
+
+on:
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # the trained adapter lives on the dvc remote rather than in git, so it
+      # has to be pulled before the bundle is assembled. without it the space
+      # would still start, but it would serve the base model instead of the
+      # fine tuned one.
+      - name: pull the adapter from dvc
+        env:
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          pip install --quiet "dvc[s3]"
+          dvc remote modify --local origin endpointurl "https://dagshub.com/${{ vars.DAGSHUB_REPO_PATH }}.s3"
+          dvc remote modify --local origin access_key_id "$DAGSHUB_TOKEN"
+          dvc remote modify --local origin secret_access_key "$DAGSHUB_TOKEN"
+          dvc pull artifacts/adapter
+          ls -la artifacts/adapter
+
+      - name: assemble the space bundle
+        run: |
+          mkdir -p deploy
+          cp -r src api frontend prompts artifacts deploy/
+          cp params.yaml requirements-api.txt deploy/
+          cp docker/Dockerfile.hf deploy/Dockerfile
+
+          cat > deploy/README.md <<'MDEOF'
+          ---
+          title: NastaliqOps
+          emoji: 📝
+          colorFrom: indigo
+          colorTo: green
+          sdk: docker
+          app_port: 7860
+          pinned: false
+          ---
+
+          # NastaliqOps
+
+          Urdu Nastaliq OCR with a human in the loop. Upload a line image and
+          the service returns text, a confidence score and the route the
+          agent took. Low confidence lines land in the review queue.
+
+          Deployed automatically from
+          https://github.com/MehrmahKhan/nastaliq-ocr
+          MDEOF
+
+          # the heredoc above is indented, strip that back out
+          sed -i 's/^          //' deploy/README.md
+
+      - name: push to the space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          cd deploy
+          git init -q
+          git checkout -q -b main
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -q -m "deploy ${{ github.sha }}"
+          git push -q --force "https://user:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE" main
+          echo "pushed to https://huggingface.co/spaces/$HF_SPACE"

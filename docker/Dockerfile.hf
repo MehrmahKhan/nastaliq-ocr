@@ -1,0 +1,40 @@
+# Image for the hosted demo on hugging face spaces.
+#
+# Two differences from Dockerfile.api. It listens on 7860, which is the port
+# spaces routes to, and it installs requirements-api.txt rather than the full
+# set, so the build fits comfortably in a free tier.
+
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/src \
+    HF_HOME=/app/.cache/huggingface \
+    TRANSFORMERS_CACHE=/app/.cache/huggingface
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libgl1 libglib2.0-0 curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-api.txt .
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir -r requirements-api.txt
+
+COPY src/ ./src/
+COPY api/ ./api/
+COPY frontend/ ./frontend/
+COPY prompts/ ./prompts/
+COPY artifacts/ ./artifacts/
+COPY params.yaml .
+
+# the image cache and the sqlite file both need a writable home, and spaces
+# runs the container as a non root user.
+RUN mkdir -p /app/data/uploads /app/.cache/huggingface && chmod -R 777 /app/data /app/.cache
+
+EXPOSE 7860
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s \
+  CMD curl -f http://localhost:7860/healthz || exit 1
+
+CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "7860"]

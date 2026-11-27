@@ -1,0 +1,28 @@
+# Serving only. Deliberately smaller than requirements.txt: the inference
+# container has no business carrying dvc, mlflow, datasets, pandera or
+# evidently, none of which the api imports. Keeping them out takes the
+# image from several gigabytes down to something a free tier can build.
+#
+# torch is installed separately from the cpu wheel index in the dockerfile,
+# which is the difference between a 200 MB wheel and a 2.5 GB cuda one.
+
+transformers>=4.45
+peft>=0.13
+sentencepiece>=0.2
+
+fastapi>=0.115
+uvicorn[standard]>=0.31
+python-multipart>=0.0.12
+pydantic>=2.9
+pydantic-settings>=2.5
+
+opencv-python-headless>=4.10
+pillow>=10.4
+numpy>=1.26
+pyyaml>=6.0
+
+langgraph>=0.2
+langchain-core>=0.3
+openai>=1.51
+
+prometheus-fastapi-instrumentator>=7.0
