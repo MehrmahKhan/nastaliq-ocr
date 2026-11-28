@@ -11,8 +11,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir torch==2.4.0 --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir -r requirements.txt
+
+# torch AND torchvision both come from the cpu wheel index, in one command.
+# installing only torch here was not enough: torchvision resolved from pypi
+# afterwards, demanded a newer torch, and pulled the cuda build in over the
+# top, which is about 3 GB of gpu libraries for an image that runs on cpu.
+RUN pip install --no-cache-dir torch torchvision \
+      --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
 COPY api/ ./api/
