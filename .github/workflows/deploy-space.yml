@@ -24,20 +24,54 @@ jobs:
         with:
           python-version: "3.11"
 
-      # the trained adapter lives on the dvc remote rather than in git, so it
-      # has to be pulled before the bundle is assembled. without it the space
-      # would still start, but it would serve the base model instead of the
-      # fine tuned one.
-      - name: pull the adapter from dvc
+      # The adapter lives on the dvc remote rather than in git, so it has to
+      # be fetched before the bundle is assembled. Three ways are tried in
+      # order, because a deployment that cannot start is worse than one that
+      # serves the base model: dvc, then the copy mlflow logged with the
+      # training run, then nothing. The dockerfile and the predictor both
+      # already handle an absent adapter by falling back to the base
+      # checkpoint, so the service comes up either way.
+      - name: fetch the trained adapter
         env:
           DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+          DAGSHUB_REPO_PATH: ${{ vars.DAGSHUB_REPO_PATH }}
+          ADAPTER_RUN_ID: ${{ vars.ADAPTER_RUN_ID }}
         run: |
-          pip install --quiet "dvc[s3]"
-          dvc remote modify --local origin endpointurl "https://dagshub.com/${{ vars.DAGSHUB_REPO_PATH }}.s3"
+          set +e
+          pip install --quiet "dvc[s3]" mlflow
+
+          echo "attempt 1: dvc remote"
+          dvc remote modify --local origin endpointurl "https://dagshub.com/$DAGSHUB_REPO_PATH.s3"
           dvc remote modify --local origin access_key_id "$DAGSHUB_TOKEN"
           dvc remote modify --local origin secret_access_key "$DAGSHUB_TOKEN"
-          dvc pull artifacts/adapter
-          ls -la artifacts/adapter
+
+          tries=0
+          while [ $tries -lt 3 ]; do
+            dvc pull artifacts/adapter && break
+            tries=$((tries + 1))
+            echo "dvc pull failed, attempt $tries of 3"
+            sleep 15
+          done
+
+          if [ -d artifacts/adapter ] && [ -n "$(ls -A artifacts/adapter 2>/dev/null)" ]; then
+            echo "adapter came from dvc"
+          else
+            echo "attempt 2: mlflow artifacts"
+            export MLFLOW_TRACKING_URI="https://dagshub.com/$DAGSHUB_REPO_PATH.mlflow"
+            export MLFLOW_TRACKING_USERNAME="${DAGSHUB_REPO_PATH%%/*}"
+            export MLFLOW_TRACKING_PASSWORD="$DAGSHUB_TOKEN"
+            python scripts/fetch_adapter.py
+          fi
+
+          if [ -d artifacts/adapter ] && [ -n "$(ls -A artifacts/adapter 2>/dev/null)" ]; then
+            echo "ADAPTER_PRESENT=yes" >> $GITHUB_ENV
+            ls -la artifacts/adapter
+          else
+            echo "ADAPTER_PRESENT=no" >> $GITHUB_ENV
+            echo "no adapter available, the space will serve the base checkpoint"
+            mkdir -p artifacts/adapter
+          fi
+          exit 0
 
       - name: assemble the space bundle
         run: |
