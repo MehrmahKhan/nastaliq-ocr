@@ -114,6 +114,15 @@ jobs:
           git checkout -q -b main
           git config user.name "github-actions"
           git config user.email "actions@github.com"
+
+          # the hub rejects a plain git push that carries binaries, so the
+          # adapter weights go through lfs. .gitattributes has to be added
+          # and tracked before the weights themselves, otherwise git commits
+          # them as ordinary blobs and the pre receive hook declines.
+          git lfs install --local
+          git lfs track "*.safetensors" "*.bin" "*.pt" "*.onnx"
+          git add .gitattributes
+
           git add -A
           git commit -q -m "deploy ${{ github.sha }}"
           git push -q --force "https://user:$HF_TOKEN@huggingface.co/spaces/$HF_SPACE" main
