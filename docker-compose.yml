@@ -10,6 +10,10 @@ services:
     volumes:
       - ./data:/app/data
       - ./artifacts:/app/artifacts
+      # the base checkpoint is 1.3 GB and is downloaded on startup. without a
+      # named volume for the cache it is fetched again every time the
+      # container is recreated, which is a three minute wait on every rebuild.
+      - hf-cache:/app/.cache/huggingface
     depends_on:
       - mlflow
 
@@ -43,3 +47,6 @@ services:
       - GF_AUTH_ANONYMOUS_ENABLED=true
     depends_on:
       - prometheus
+
+volumes:
+  hf-cache:

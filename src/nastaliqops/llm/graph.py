@@ -115,17 +115,20 @@ def build_graph(predictor):
 
     graph = StateGraph(PipelineState)
     graph.add_node("read", node_read)
-    graph.add_node("route", node_route)
+    # the node is called "decide" rather than "route" because "route" is
+    # also a key in PipelineState, and langgraph rejects a node whose name
+    # collides with a state key. the key keeps its name, the api reads it.
+    graph.add_node("decide", node_route)
     graph.add_node("correct", node_correct)
     graph.add_node("verify", node_verify)
     graph.add_node("accept", node_accept)
     graph.add_node("escalate", node_escalate)
 
     graph.set_entry_point("read")
-    graph.add_edge("read", "route")
+    graph.add_edge("read", "decide")
 
     graph.add_conditional_edges(
-        "route",
+        "decide",
         choose_after_route,
         {"accept": "accept", "correct": "correct", "escalate": "escalate"},
     )
