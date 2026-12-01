@@ -1,9 +1,18 @@
 """Stage 3: preprocess every accepted line image.
 
-Grayscale, deskew the obvious cases, resize to a fixed height, pad to a fixed
-width. The same function is imported by the API so that training and serving
-see identical pixels. That is the training/serving consistency point worth
-mentioning in the report.
+Two fit modes, chosen by data.fit_mode in params.yaml. The same function is
+imported by the api, so training and serving always see identical pixels.
+
+  canvas  the original behaviour. Resize to a fixed height and pad onto a
+          fixed width canvas. This turned out to hurt badly: a 64 by 1024
+          strip is 16:1, and the TrOCR processor then squares it to 384 by
+          384, stretching the text about six times vertically and squashing
+          it nearly three times horizontally. Padding to a fixed width also
+          means a short line and a long line end up at different scales.
+
+  native  denoise and normalise contrast, then leave the geometry alone and
+          let the processor do its own resize. That is what TrOCR expects,
+          and what it was trained on.
 """
 
 import json
@@ -15,7 +24,8 @@ from nastaliqops.config import Paths, ensure_dirs, load_params
 from nastaliqops.utils.urdu import normalise
 
 
-def preprocess_image(image_bgr, target_height, max_width):
+def clean_gray(image_bgr):
+    """Denoise and normalise contrast. Shared by both fit modes."""
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
 
     # light denoise, printed scans usually carry speckle
@@ -25,6 +35,10 @@ def preprocess_image(image_bgr, target_height, max_width):
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     gray = clahe.apply(gray)
 
+    return gray
+
+
+def fit_canvas(gray, target_height, max_width):
     height, width = gray.shape
     scale = float(target_height) / float(height)
     new_width = int(width * scale)
@@ -43,10 +57,43 @@ def preprocess_image(image_bgr, target_height, max_width):
     return canvas
 
 
+def fit_native(gray, max_side):
+    """Keep the geometry. Only shrink if the image is unreasonably large."""
+    height, width = gray.shape
+
+    longest = height
+    if width > longest:
+        longest = width
+
+    if longest <= max_side:
+        return gray
+
+    scale = float(max_side) / float(longest)
+    new_width = int(width * scale)
+    new_height = int(height * scale)
+    if new_width < 8:
+        new_width = 8
+    if new_height < 8:
+        new_height = 8
+
+    return cv2.resize(gray, (new_width, new_height), interpolation=cv2.INTER_AREA)
+
+
+def preprocess_image(image_bgr, target_height, max_width, fit_mode="canvas"):
+    gray = clean_gray(image_bgr)
+
+    if fit_mode == "native":
+        return fit_native(gray, max_width)
+
+    return fit_canvas(gray, target_height, max_width)
+
+
 def main():
     params = load_params()
     target_height = params["data"]["image_height"]
     max_width = params["data"]["max_width"]
+    fit_mode = params["data"].get("fit_mode", "canvas")
+    print("fit mode: " + fit_mode)
 
     ensure_dirs()
     out_images = Paths.processed / "images"
@@ -78,7 +125,7 @@ def main():
         if image is None:
             continue
 
-        processed = preprocess_image(image, target_height, max_width)
+        processed = preprocess_image(image, target_height, max_width, fit_mode)
         cv2.imwrite(str(out_images / record["file_name"]), processed)
 
         new_record = {}

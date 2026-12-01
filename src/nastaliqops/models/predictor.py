@@ -27,6 +27,7 @@ class OcrPredictor:
         self.max_target_length = params["model"]["max_target_length"]
         self.image_height = params["data"]["image_height"]
         self.max_width = params["data"]["max_width"]
+        self.fit_mode = params["data"].get("fit_mode", "canvas")
 
         base = params["model"]["base_checkpoint"]
         self.processor = TrOCRProcessor.from_pretrained(base)
@@ -49,7 +50,9 @@ class OcrPredictor:
         self.model = model
 
     def _prepare(self, image_bgr):
-        processed = preprocess_image(image_bgr, self.image_height, self.max_width)
+        processed = preprocess_image(
+            image_bgr, self.image_height, self.max_width, self.fit_mode
+        )
         rgb = cv2.cvtColor(processed, cv2.COLOR_GRAY2RGB)
         encoded = self.processor(images=rgb, return_tensors="pt")
         return encoded.pixel_values.to(self.device)

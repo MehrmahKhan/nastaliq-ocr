@@ -32,6 +32,15 @@ data:
   real_count: 400            # golden set size. streamed, so roughly 20 MB
   allow_synthetic_golden: false   # fail loudly rather than fake the golden set
 
+  # how a line image is shaped before the processor sees it.
+  #   canvas  resize to image_height and pad to max_width. the original
+  #           behaviour, and a bad one: the resulting 16:1 strip is then
+  #           squared to 384x384 by the processor, which stretches the text
+  #           about six times vertically and squashes it three times across.
+  #   native  leave the geometry alone, only shrink if a side exceeds
+  #           max_width, and let the processor resize. this is what trocr
+  #           expects and was trained on.
+  fit_mode: "native"
   image_height: 64
   max_width: 1024
   seed: 42
